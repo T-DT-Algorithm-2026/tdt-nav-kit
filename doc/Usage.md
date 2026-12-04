@@ -750,6 +750,41 @@ _path不能为空；空路径不满足当前实现的输入要求。
 
 Invalid会在solve()中触发自动后端选择。当前自动选择结果为OSQPCorridor。
 
+### MinimumSnap::Failure
+
+求解失败原因枚举，用于区分solve()返回的各种失败。
+
+| 枚举值 | 数值 | 严重度 | 描述 |
+| --- | --- | --- | --- |
+| None | 0 | 无 | 成功规划 |
+| NoInputPath | 1 | 高 | 未设置路径或控制点为空 |
+| InvalidControlPoint | 2 | 高 | 控制点坐标或指定速度非有限 |
+| OutsideManualCorridor | 3 | 高 | 控制点不在手动走廊内 |
+| InvalidSpeedLimit | 4 | 高 | maxSpeed或maxAcc非正，无法分配时间 |
+| InvalidTimeAllocation | 5 | 高 | 时间分配、控制点数或阶数无效 |
+| BackendMismatch | 6 | 高 | 手动走廊范围需要OSQPCorridor后端 |
+| InvalidBackend | 7 | 高 | 后端取值无效 |
+| VelocityUnreachable | 8 | 高 | 单控制点下非零速度约束无法满足 |
+| CorridorSizeMismatch | 9 | 高 | 走廊数量与控制点数量不一致 |
+| InvalidCorridorBounds | 10 | 高 | 走廊边界非有限或上下界颠倒 |
+| ConstraintRowDegenerate | 11 | 高 | 约束行范数为0或非有限，无法同步缩放 |
+| EqualityRowDegenerate | 12 | 高 | 等式约束行范数为0，闭式求解无法归一化 |
+| EqualitySolveFailed | 13 | 高 | 等式组解的残差超过阈值 |
+| SolverInitFailed | 14 | 高 | OsqpEigen装载数据或初始化求解器失败 |
+| NotConverged | 15 | 高 | OSQP返回状态非Solved/SolvedInaccurate |
+| NonFiniteSolution | 16 | 高 | 求解结果包含非有限值 |
+| InfeasibleSolution | 17 | 高 | 解回代后不满足约束边界 |
+| InvalidSampledCurve | 18 | 高 | 采样分段过短或出现非有限坐标 |
+| DimensionMismatch | 19 | 高 | 求解返回的系数维度与分段数不符 |
+| CollisionRemains | 20 | 低 | 碰撞迭代结束仍有分段撞到障碍物 |
+| TimeLimitReached | 21 | 低 | 迭代时间预算耗尽，未能完成全部修复轮 |
+
+**注意**
+
+CollisionRemains和TimeLimitReached不是程序错误，而是碰撞迭代跑满或时间耗尽之后确实还有分段撞到障碍物，一般来说只要输出有曲线就算能用。
+
+严重度：无表示没有失败；低表示本轮生成了完整曲线，可以作为回退轨迹；高表示本轮规划结构基本不可用。
+
 ### MinimumSnap::SolveInput
 
 保存solve()的控制点、速度约束、走廊约束、时间分配和求解参数。
@@ -1086,6 +1121,7 @@ solve()的输出结果。
 | iter | `int` | 实际求解迭代次数 |
 | time | `double` | 求解耗时，单位为秒 |
 | success | `bool` | 是否得到满足当前碰撞检查的结果 |
+| failure | `Failure` | 失败原因，`None`表示没有 |
 
 ### MinimumSnap::MinimumSnap()
 
@@ -1201,7 +1237,7 @@ MinimumSnap对象初始为非严格模式；调用setStrictCollision()不带参�
 **返回**
 | 类型 | 描述 |
 | --- | --- |
-| `SolveOutput` | 求解结果，通过success判断是否成功 |
+| `SolveOutput` | 求解结果，通过success判断是否成功，失败时用failure定位阶段 |
 
 **注意**
 
@@ -1210,6 +1246,8 @@ setPath()适合普通路径：起点速度默认自由，终点速度为0。需�
 Close后端只处理点位置和速度等式约束，不接受非退化的手动走廊；OSQPPath不会生成范围走廊，但仍会使用autoCorridor为false的Item中的手动走廊；OSQPCorridor在地图可用且范围大于0时为autoCorridor为true的Item生成自动走廊，否则使用点区域。useVxvy为true时会同时固定控制点位置和经过该点的二维速度。当前接口不提供加速度硬约束。
 
 存在可用地图时，求解会进行碰撞检查，并按collisionIteration和timeLimit进行迭代；没有可用地图时不进行碰撞检查。达到限制时，最后一次轨迹仍可能碰撞。
+
+failure记录的是碰撞迭代中最后一次求解尝试的原因，当一个阶段内同时存在多个原因时，也只会留下写入最晚的那个。
 
 **示例**
 ```cpp
@@ -1252,6 +1290,15 @@ input.setItems({item0, item1, item2});
 input.setBackend(MinimumSnap::Backend::Close);
 
 auto output = solver.solve(input);
+```
+
+**示例：读取失败原因**
+```cpp
+auto output = solver.solve(input);
+if(!output.success){
+    // 数值可以直接和日志对照；CollisionRemains时path仍然非空
+    std::cout << "iter=" << output.iter << " failure id=" << static_cast<int>(output.failure) << std::endl;
+}
 ```
 
 ### MinimumSnap::lineInObsticle()

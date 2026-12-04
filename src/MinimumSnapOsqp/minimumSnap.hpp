@@ -39,6 +39,38 @@ public:
         Close = 3,          // 闭式求解等式约束路径。
     };
 
+    /// @enum Failure 求解失败原因，None为0表示没有记录到原因
+    /// @note 仅在 success 为 false 时有诊断意义；后写入的原因覆盖先写入的，调用方只读最终值
+    enum class Failure{
+        None = 0,                  // 没有记录到失败原因
+        NoInputPath,               // 未设置路径或控制点为空
+        InvalidControlPoint,       // 控制点坐标或指定速度非有限
+        OutsideManualCorridor,     // 控制点不在手动走廊内
+        InvalidSpeedLimit,         // maxSpeed或maxAcc非正，无法分配时间
+        InvalidTimeAllocation,     // 时间分配、控制点数或阶数无效
+        BackendMismatch,           // 手动走廊范围需要OSQPCorridor后端
+        InvalidBackend,            // 后端取值无效
+        VelocityUnreachable,       // 单控制点下非零速度约束无法满足
+
+        CorridorSizeMismatch,      // 走廊数量与控制点数量不一致
+        InvalidCorridorBounds,     // 走廊边界非有限或上下界颠倒
+        ConstraintRowDegenerate,   // 约束行范数为0或非有限，无法同步缩放
+
+        EqualityRowDegenerate,     // 等式约束行范数为0，闭式求解无法归一化
+        EqualitySolveFailed,       // 等式组解的残差超过阈值
+
+        SolverInitFailed,          // OsqpEigen装载数据或初始化求解器失败
+        NotConverged,              // OSQP返回状态非Solved/SolvedInaccurate
+
+        NonFiniteSolution,         // 求解结果包含非有限值
+        InfeasibleSolution,        // 解回代后不满足约束边界
+
+        InvalidSampledCurve,       // 采样分段过短或出现非有限坐标
+        DimensionMismatch,         // 求解返回的系数维度与分段数不符
+        CollisionRemains,          // 碰撞迭代结束仍有分段撞到障碍物
+        TimeLimitReached,          // 迭代时间预算耗尽，未能完成全部修复轮
+    };
+
     // @param timeAllocated 各段持续时间，长度为控制点数量减1，单位为秒
     // @param items 控制点信息；setPath为只设置xy的兼容接口
     // @param maxSpeed 最大速度，仅影响时间分配，默认值是5，不需要详细调整。
@@ -182,6 +214,7 @@ public:
         int iter = 0;                       // 求解迭代次数
         double time = 0.;                   // 求解时间
         bool success = false;
+        Failure failure = Failure::None;    // 失败原因，0表示没有记录到原因；旧调用方可忽略
     };
 
     MinimumSnap()=default;
